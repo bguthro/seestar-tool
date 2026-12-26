@@ -104,7 +104,7 @@ Both formats can be used with this tool—it handles the extraction automaticall
 `iscope` comes in two variants:
 
 - **`iscope`** — 32-bit firmware binary (used on S50, S30)
-- **`iscope_64`** — 64-bit firmware binary (used on S30 Pro)
+- **`iscope_64`** — 64-bit firmware binary (used on S30 Pro and S50 Pro)
 
 Both are bzip2-compressed tarballs containing the firmware binary and related system files, stored in the APK's `assets/iscope` or `assets/iscope_64` entry. This tool automatically detects and extracts the correct variant from your APK. You can:
 
@@ -113,6 +113,16 @@ Both are bzip2-compressed tarballs containing the firmware binary and related sy
 - Extract it as a reference or for use with other tools (e.g., [seestar_alp](https://github.com/smart-underworld/seestar_alp))
 
 ---
+
+### Offline S50 Pro OTA test
+
+The optional fixture test extracts firmware 9.16 from a local Seestar 3.3.1
+XAPK and sends it to a mock updater on loopback.
+
+```sh
+SEESTAR_331_XAPK=/path/to/Seestar_3.3.1.xapk \
+  cargo test --offline --locked s50_pro_ota_with_local_xapk -- --ignored
+```
 
 ### Firmware Update
 

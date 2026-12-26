@@ -1175,10 +1175,11 @@ impl App {
             Focus::ModelTabs => match code {
                 KeyCode::Left | KeyCode::Char('h') => {
                     self.fw_model = match self.fw_model {
-                        crate::firmware::ScopeModel::Auto => crate::firmware::ScopeModel::S30Pro,
+                        crate::firmware::ScopeModel::Auto => crate::firmware::ScopeModel::S50Pro,
                         crate::firmware::ScopeModel::S50 => crate::firmware::ScopeModel::Auto,
                         crate::firmware::ScopeModel::S30 => crate::firmware::ScopeModel::S50,
                         crate::firmware::ScopeModel::S30Pro => crate::firmware::ScopeModel::S30,
+                        crate::firmware::ScopeModel::S50Pro => crate::firmware::ScopeModel::S30Pro,
                     };
                 }
                 KeyCode::Right | KeyCode::Char('l') => {
@@ -1186,7 +1187,8 @@ impl App {
                         crate::firmware::ScopeModel::Auto => crate::firmware::ScopeModel::S50,
                         crate::firmware::ScopeModel::S50 => crate::firmware::ScopeModel::S30,
                         crate::firmware::ScopeModel::S30 => crate::firmware::ScopeModel::S30Pro,
-                        crate::firmware::ScopeModel::S30Pro => crate::firmware::ScopeModel::Auto,
+                        crate::firmware::ScopeModel::S30Pro => crate::firmware::ScopeModel::S50Pro,
+                        crate::firmware::ScopeModel::S50Pro => crate::firmware::ScopeModel::Auto,
                     };
                 }
                 KeyCode::Tab => self.focus = Focus::ActionButton,
@@ -1613,12 +1615,14 @@ fn draw_firmware(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         crate::firmware::ScopeModel::S50 => 1,
         crate::firmware::ScopeModel::S30 => 2,
         crate::firmware::ScopeModel::S30Pro => 3,
+        crate::firmware::ScopeModel::S50Pro => 4,
     };
     let model_tabs = Tabs::new(vec![
         Line::from("Auto-detect"),
         Line::from("S50"),
         Line::from("S30"),
         Line::from("S30 Pro"),
+        Line::from("S50 Pro"),
     ])
     .select(model_idx)
     .block(

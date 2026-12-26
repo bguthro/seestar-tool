@@ -1133,6 +1133,7 @@ fn draw_firmware(ui: &mut egui::Ui, fw: &mut FirmwareTab) {
                 source_btn(ui, &mut fw.model, ScopeModel::S50, "S50");
                 source_btn(ui, &mut fw.model, ScopeModel::S30, "S30");
                 source_btn(ui, &mut fw.model, ScopeModel::S30Pro, "S30 Pro");
+                source_btn(ui, &mut fw.model, ScopeModel::S50Pro, "S50 Pro");
             });
 
             ui.add_space(10.0);

@@ -25,6 +25,8 @@ pub enum ScopeModel {
     S30,
     /// S30 Pro — uses the 64-bit `iscope_64` binary (ARM64).
     S30Pro,
+    /// S50 Pro — uses the 64-bit `iscope_64` binary (ARM64).
+    S50Pro,
 }
 
 impl ScopeModel {
@@ -33,7 +35,7 @@ impl ScopeModel {
     pub fn asset_name(self) -> &'static str {
         match self {
             ScopeModel::S50 | ScopeModel::S30 => "assets/iscope",
-            ScopeModel::S30Pro => "assets/iscope_64",
+            ScopeModel::S30Pro | ScopeModel::S50Pro => "assets/iscope_64",
             ScopeModel::Auto => panic!("ScopeModel::Auto must be resolved before use"),
         }
     }
@@ -43,7 +45,7 @@ impl ScopeModel {
     pub fn remote_filename(self) -> &'static str {
         match self {
             ScopeModel::S50 | ScopeModel::S30 => "iscope",
-            ScopeModel::S30Pro => "iscope_64",
+            ScopeModel::S30Pro | ScopeModel::S50Pro => "iscope_64",
             ScopeModel::Auto => panic!("ScopeModel::Auto must be resolved before use"),
         }
     }
@@ -58,6 +60,7 @@ impl ScopeModel {
             ScopeModel::S50 => "S50",
             ScopeModel::S30 => "S30",
             ScopeModel::S30Pro => "S30 Pro",
+            ScopeModel::S50Pro => "S50 Pro",
         }
     }
 
@@ -66,7 +69,7 @@ impl ScopeModel {
     pub fn bitness_description(self) -> &'static str {
         match self {
             ScopeModel::S50 | ScopeModel::S30 => "32-bit ARM (iscope)",
-            ScopeModel::S30Pro => "64-bit ARM (iscope_64)",
+            ScopeModel::S30Pro | ScopeModel::S50Pro => "64-bit ARM (iscope_64)",
             ScopeModel::Auto => panic!("ScopeModel::Auto must be resolved before use"),
         }
     }
@@ -160,7 +163,7 @@ const ISCOPE_MIN_BYTES: usize = 256 * 1024; // 256 KB
 /// 2. bzip2 magic bytes `BZh` at offset 0
 /// 3. Opens the tar and reads the first ELF binary found; verifies its class
 ///    byte matches the expected bitness for `model` (32-bit for S50, 64-bit
-///    for S30 Pro).  This catches a renamed/swapped firmware file that would
+///    for Pro models).  This catches a renamed/swapped firmware file that would
 ///    otherwise pass the container-format check.
 ///
 /// Returns `Err` with a human-readable message on any mismatch.
@@ -190,14 +193,18 @@ fn validate_iscope_data_inner(data: &[u8], model: ScopeModel, min_bytes: usize) 
              The file is likely corrupted or is not a Seestar firmware archive."
         ));
     }
-    validate_iscope_elf_class(data, model)
+    validate_iscope_elf_class(data, model)?;
+    if model == ScopeModel::S50Pro {
+        inspect_s50_pro_data(data)?;
+    }
+    Ok(())
 }
 
 /// Expected ELF class for each model.
 fn expected_elf_class(model: ScopeModel) -> u8 {
     match model {
-        ScopeModel::S50 | ScopeModel::S30 => 1, // ELFCLASS32
-        ScopeModel::S30Pro => 2,                // ELFCLASS64
+        ScopeModel::S50 | ScopeModel::S30 => 1,       // ELFCLASS32
+        ScopeModel::S30Pro | ScopeModel::S50Pro => 2, // ELFCLASS64
         ScopeModel::Auto => unreachable!(),
     }
 }
@@ -248,6 +255,54 @@ fn validate_iscope_elf_class(data: &[u8], model: ScopeModel) -> Result<()> {
     // No ELF binaries at all is suspicious but not definitely wrong
     // (could be a future firmware format); don't block the install.
     Ok(())
+}
+
+/// Check the model-specific payload because both Pro models use the same asset name.
+fn inspect_s50_pro_data(data: &[u8]) -> Result<String> {
+    use std::io::Read;
+    let mut archive = tar::Archive::new(bzip2::read::BzDecoder::new(data));
+    let dir = std::path::Path::new("others").join("S50 Pro");
+    let mut version = None;
+    let mut image = false;
+    let mut module = false;
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let name = entry.path()?.into_owned();
+        let name = name.strip_prefix(".").unwrap_or(&name);
+        if name == dir.join("update.img") {
+            let mut magic = [0; 4];
+            entry.read_exact(&mut magic)?;
+            anyhow::ensure!(!image && &magic == b"RKFW", "invalid or duplicate image");
+            image = true;
+        } else if name == dir.join("pwm_gpio.ko") {
+            let mut elf = [0; 20];
+            entry.read_exact(&mut elf)?;
+            anyhow::ensure!(
+                !module && &elf[..6] == b"\x7fELF\x02\x01" && elf[18..] == [183, 0],
+                "invalid or duplicate AArch64 module"
+            );
+            module = true;
+        } else if name == std::path::Path::new("deb-build/asiair_armhf/home/pi/ASIAIR/config") {
+            let mut config = String::new();
+            entry.take(65536).read_to_string(&mut config)?;
+            for line in config.lines() {
+                if let Some(value) = line.strip_prefix("version_string=") {
+                    anyhow::ensure!(
+                        version.is_none()
+                            && !value.is_empty()
+                            && value.bytes().all(|b| b.is_ascii_digit() || b == b'.'),
+                        "invalid version"
+                    );
+                    version = Some(value.to_owned());
+                }
+            }
+        }
+    }
+    anyhow::ensure!(image && module, "missing model-specific image or module");
+    version.ok_or_else(|| anyhow!("missing firmware version"))
 }
 
 // ── iscope extraction ─────────────────────────────────────────────────────────
@@ -822,16 +877,19 @@ fn detect_scope_model_on_port(
     }
 
     // Derive expected model from product_model string.
-    // Check "S30 Pro" before "S30" — the latter is a substring of the former.
-    let model_from_product = if product_model.contains("S30 Pro") {
-        Some(ScopeModel::S30Pro)
-    } else if product_model.contains("S30") {
-        Some(ScopeModel::S30)
-    } else if product_model.contains("S50") {
-        Some(ScopeModel::S50)
-    } else {
-        None
-    };
+    // Match Pro names before the corresponding base models.
+    let model_from_product =
+        if product_model.contains("S50 Pro") || product_model.contains("S50Pro") {
+            Some(ScopeModel::S50Pro)
+        } else if product_model.contains("S30 Pro") {
+            Some(ScopeModel::S30Pro)
+        } else if product_model.contains("S30") {
+            Some(ScopeModel::S30)
+        } else if product_model.contains("S50") {
+            Some(ScopeModel::S50)
+        } else {
+            None
+        };
 
     // firmware_platform == 1 → 64-bit (iscope_64); anything else → 32-bit (iscope).
     let platform_wants_64bit = firmware_platform.map(|p| p == 1);
@@ -839,7 +897,7 @@ fn detect_scope_model_on_port(
     let model = match (model_from_product, platform_wants_64bit) {
         (Some(mp), Some(wants_64)) => {
             // Both present: cross-check that they agree on the firmware bitness.
-            let model_wants_64 = matches!(mp, ScopeModel::S30Pro);
+            let model_wants_64 = expected_elf_class(mp) == 2;
             if model_wants_64 != wants_64 {
                 return Err(anyhow!(
                     "Firmware platform mismatch for '{}': product_model implies {} \
@@ -888,7 +946,7 @@ fn detect_scope_model_on_port(
             return Err(anyhow!(
                 "Unrecognized product_model '{}' and firmware_platform field is absent. \
                  Cannot safely determine the firmware variant — aborting. \
-                 Select your model manually (S50, S30, or S30 Pro).",
+                 Select your model manually (S50, S30, S30 Pro, or S50 Pro).",
                 product_model
             ));
         }
@@ -1083,6 +1141,17 @@ mod tests {
     fn validate_iscope_accepts_64bit_for_s30pro() {
         let data = make_fake_iscope(2);
         validate_iscope_data_inner(&data, ScopeModel::S30Pro, TEST_MIN_BYTES).unwrap();
+    }
+
+    #[test]
+    fn validate_s50_pro_rejects_64bit_archive_without_model_payload() {
+        let data = make_fake_iscope(2);
+        let err =
+            validate_iscope_data_inner(&data, ScopeModel::S50Pro, TEST_MIN_BYTES).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("missing model-specific image or module")
+        );
     }
 
     #[test]
@@ -1420,51 +1489,93 @@ mod tests {
 
     #[test]
     fn upload_firmware_full_success_with_named_scope() {
+        assert_mock_upload(b"firmware payload", "iscope");
+    }
+
+    #[test]
+    #[ignore = "requires a local copy of the Seestar 3.3.1 XAPK"]
+    fn s50_pro_ota_with_local_xapk() {
+        let path = std::env::var("SEESTAR_331_XAPK").expect("set SEESTAR_331_XAPK");
+        let model = ScopeModel::S50Pro;
+        let payload = extract_iscope(&path, model, |_| {}).unwrap();
+        assert_eq!(inspect_s50_pro_data(&payload).unwrap(), "9.16");
+        assert_mock_upload(&payload, model.remote_filename());
+    }
+
+    fn assert_mock_upload(payload: &[u8], filename: &str) {
+        let expected_len = payload.len();
+        let expected_md5 = md5::compute(payload);
+
         let data_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let data_port = data_listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            if let Ok((mut c, _)) = data_listener.accept() {
-                let mut buf = [0u8; 4096];
-                while c.read(&mut buf).unwrap_or(0) > 0 {}
+        let receiver = std::thread::spawn(move || {
+            let (mut socket, _) = data_listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut md5 = md5::Context::new();
+            let mut buffer = [0; 65536];
+            let mut length = 0;
+            loop {
+                let read = socket.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                length += read;
+                md5.consume(&buffer[..read]);
             }
+            assert_eq!(length, expected_len);
+            assert_eq!(md5.compute(), expected_md5);
         });
 
         let cmd_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let cmd_port = cmd_listener.local_addr().unwrap().port();
-
-        std::thread::spawn(move || {
-            if let Ok((mut c, _)) = cmd_listener.accept() {
-                c.write_all(b"{\"name\":\"seestar-s50\"}\r\n").unwrap();
-                let mut buf = [0u8; 512];
-                let _ = c.read(&mut buf);
-                c.write_all(b"{\"result\":\"ok\"}\r\n").unwrap();
-                drop(c);
-                drop(cmd_listener);
-                // Stay offline long enough for the 100ms poll in wait_for_scope
-                // to observe the port as closed before we rebind.
-                std::thread::sleep(Duration::from_millis(200));
-                let new_l = TcpListener::bind(format!("127.0.0.1:{}", cmd_port)).unwrap();
-                if let Ok((mut c, _)) = new_l.accept() {
-                    c.write_all(b"{\"name\":\"seestar-s50\"}\r\n").unwrap();
-                }
-                std::thread::sleep(Duration::from_millis(5000));
-                drop(new_l);
-            }
+        let (rebooting, reboot_observed) = std::sync::mpsc::channel();
+        let expected_filename = filename.to_owned();
+        let updater = std::thread::spawn(move || {
+            let (mut socket, _) = cmd_listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            socket
+                .write_all(b"{\"name\":\"seestar-mock\"}\r\n")
+                .unwrap();
+            let request: serde_json::Value =
+                serde_json::from_str(&recv_line(&mut socket).unwrap()).unwrap();
+            assert_eq!(request["method"], "begin_recv");
+            let params = &request["params"][0];
+            assert_eq!(params["file_name"], expected_filename);
+            assert_eq!(params["file_len"], expected_len);
+            assert_eq!(params["md5"], format!("{expected_md5:x}"));
+            assert_eq!(params["run_update"], true);
+            socket.write_all(b"{\"result\":\"ok\"}\r\n").unwrap();
+            drop(socket);
+            drop(cmd_listener);
+            reboot_observed
+                .recv_timeout(Duration::from_secs(15))
+                .unwrap();
+            let listener = TcpListener::bind(("127.0.0.1", cmd_port)).unwrap();
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .write_all(b"{\"name\":\"seestar-mock\"}\r\n")
+                .unwrap();
         });
 
-        let result = upload_firmware_inner(
+        upload_firmware_inner(
             "127.0.0.1",
-            b"firmware payload",
-            "iscope",
-            UploadPorts {
-                cmd_port,
-                data_port,
-                wait_timeout: Duration::from_secs(5),
+            payload,
+            filename,
+            test_ports(cmd_port, data_port),
+            move |message| {
+                if message.starts_with("🔄") {
+                    let _ = rebooting.send(());
+                }
             },
-            |_| {},
             |_, _| {},
-        );
-        assert!(result.is_ok(), "expected ok, got {:?}", result);
+        )
+        .unwrap();
+        updater.join().unwrap();
+        receiver.join().unwrap();
     }
 
     // ── wait_for_scope ────────────────────────────────────────────────────────
@@ -1636,6 +1747,20 @@ mod tests {
         let pem = make_test_pem_key();
         let info = detect_scope_model_on_port("127.0.0.1", addr.port(), &pem, |_| {}).unwrap();
         assert_eq!(info.model, ScopeModel::S30Pro);
+    }
+
+    #[test]
+    fn detect_scope_model_s50_pro_and_reject_platform_mismatch() {
+        let pem = make_test_pem_key();
+        for product in ["Seestar S50 Pro", "Seestar S50Pro"] {
+            let addr = serve_api_once_with_platform(product, 0, Some(1));
+            let info = detect_scope_model_on_port("127.0.0.1", addr.port(), &pem, |_| {}).unwrap();
+            assert_eq!(info.model, ScopeModel::S50Pro);
+            assert_eq!(info.model.remote_filename(), "iscope_64");
+        }
+        let addr = serve_api_once_with_platform("Seestar S50 Pro", 0, Some(0));
+        let err = detect_scope_model_on_port("127.0.0.1", addr.port(), &pem, |_| {}).unwrap_err();
+        assert!(err.to_string().contains("Firmware platform mismatch"));
     }
 
     #[test]
