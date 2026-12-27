@@ -57,34 +57,34 @@ fn setup_visuals(ctx: &egui::Context) {
     let r = Rounding::same(6.0);
 
     vis.widgets.noninteractive.bg_fill = c_surface();
-    vis.widgets.noninteractive.bg_stroke = Stroke::new(1.0, c_border());
-    vis.widgets.noninteractive.fg_stroke = Stroke::new(1.0, c_text());
+    vis.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c_border());
+    vis.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, c_text());
     vis.widgets.noninteractive.rounding = r;
 
     vis.widgets.inactive.bg_fill = c_surface2();
-    vis.widgets.inactive.bg_stroke = Stroke::new(1.0, c_border());
-    vis.widgets.inactive.fg_stroke = Stroke::new(1.0, c_text());
+    vis.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c_border());
+    vis.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, c_text());
     vis.widgets.inactive.rounding = r;
 
     vis.widgets.hovered.bg_fill = Color32::from_rgb(40, 50, 68);
-    vis.widgets.hovered.bg_stroke = Stroke::new(1.0, c_accent());
-    vis.widgets.hovered.fg_stroke = Stroke::new(1.0, c_text());
+    vis.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c_accent());
+    vis.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, c_text());
     vis.widgets.hovered.rounding = r;
 
     vis.widgets.active.bg_fill = Color32::from_rgb(50, 62, 84);
-    vis.widgets.active.bg_stroke = Stroke::new(1.0, c_accent());
-    vis.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    vis.widgets.active.bg_stroke = Stroke::new(1.0_f32, c_accent());
+    vis.widgets.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
     vis.widgets.active.rounding = r;
 
     // "open" = selected-but-not-hovered (used for active ComboBox entries, etc.)
     vis.widgets.open.bg_fill = Color32::from_rgb(28, 68, 156);
-    vis.widgets.open.bg_stroke = Stroke::new(1.0, c_accent());
-    vis.widgets.open.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+    vis.widgets.open.bg_stroke = Stroke::new(1.0_f32, c_accent());
+    vis.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     vis.widgets.open.rounding = r;
 
     // Selection highlight (text fields, list items)
     vis.selection.bg_fill = Color32::from_rgb(28, 68, 156);
-    vis.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+    vis.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
 
     vis.window_rounding = Rounding::same(10.0);
     vis.menu_rounding = Rounding::same(8.0);
@@ -122,7 +122,7 @@ fn card_frame() -> Frame {
         .fill(c_surface())
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::same(14.0))
-        .stroke(Stroke::new(1.0, c_border()))
+        .stroke(Stroke::new(1.0_f32, c_border()))
 }
 
 fn code_frame() -> Frame {
@@ -130,7 +130,7 @@ fn code_frame() -> Frame {
         .fill(Color32::from_rgb(7, 9, 14))
         .rounding(Rounding::same(6.0))
         .inner_margin(Margin::same(10.0))
-        .stroke(Stroke::new(1.0, c_border()))
+        .stroke(Stroke::new(1.0_f32, c_border()))
 }
 
 fn primary_btn(label: &str) -> egui::Button<'_> {
@@ -741,7 +741,7 @@ impl eframe::App for SeestarApp {
                 Frame::none()
                     .fill(c_surface())
                     .inner_margin(Margin::symmetric(20.0, 10.0))
-                    .stroke(Stroke::new(1.0, c_border())),
+                    .stroke(Stroke::new(1.0_f32, c_border())),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -802,7 +802,7 @@ impl eframe::App for SeestarApp {
             let mut open = true;
             let dlg_frame = egui::Frame::window(&ctx.style())
                 .fill(c_surface())
-                .stroke(egui::Stroke::new(1.0, c_border()));
+                .stroke(egui::Stroke::new(1.0_f32, c_border()));
             egui::Window::new(egui::RichText::new(title).color(c_text()).strong())
                 .collapsible(false)
                 .resizable(false)
@@ -1318,7 +1318,7 @@ fn draw_pem(ui: &mut egui::Ui, pem: &mut PemTab) {
         .fill(Color32::from_rgb(26, 22, 10))
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::same(14.0))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(110, 88, 24)))
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(110, 88, 24)))
         .show(ui, |ui| {
             ui.label(
                 RichText::new("Interoperability Notice")

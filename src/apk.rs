@@ -142,8 +142,10 @@ pub fn parse_version_name(axml: &[u8]) -> Option<String> {
         let slen = u16_le(axml, pos)? as usize;
         let raw = axml.get(pos + 2..pos + 2 + slen * 2)?;
         let s = String::from_utf16_lossy(
-            &raw.chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            &raw.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| u16::from_le_bytes(b))
                 .collect::<Vec<_>>(),
         );
         strings.push(s);

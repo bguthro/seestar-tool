@@ -1563,7 +1563,7 @@ fn draw_firmware(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     ListItem::new(Line::from(vec![
                         Span::styled(&v.version, Style::default().fg(Color::White)),
                         Span::styled(
-                            format!("  ({})", &v.download_url.rsplit('/').next().unwrap_or("")),
+                            format!("  ({})", v.download_url.rsplit('/').next().unwrap_or("")),
                             Style::default().fg(Color::DarkGray),
                         ),
                     ]))
